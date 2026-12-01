@@ -11,10 +11,12 @@ import net.fabricmc.mappingio.adapter.MappingNsRenamer;
 import net.fabricmc.mappingio.adapter.MappingSourceNsSwitch;
 import net.fabricmc.mappingio.tree.MemoryMappingTree;
 import net.fabricmc.mappingio.tree.VisitableMappingTree;
+import net.fabricmc.tinyremapper.ConsoleLogger;
 import net.fabricmc.tinyremapper.IMappingProvider;
 import net.fabricmc.tinyremapper.OutputConsumerPath;
 import net.fabricmc.tinyremapper.TinyRemapper;
 import net.fabricmc.tinyremapper.TinyUtils;
+import net.fabricmc.tinyremapper.api.TrLogger;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -35,8 +37,16 @@ public class MappingUtils {
 	// From Fabric-loom
 	private static final Pattern MC_LV_PATTERN = Pattern.compile("\\$\\$\\d+");
 
+	private static final ConsoleLogger TR_LOGGER_DELEGATE = new ConsoleLogger();
+	private static final TrLogger TR_LOGGER = (level, message) -> {
+		if (level == TrLogger.Level.WARN && (message.startsWith("Invalid access from") || message.startsWith("Fixing access for"))) {
+			return;
+		}
+		TR_LOGGER_DELEGATE.log(level, message);
+	};
+
 	public static TinyRemapper createTinyRemapper(IMappingProvider mappingProvider) {
-		TinyRemapper.Builder remapperBuilder = TinyRemapper.newRemapper()
+		TinyRemapper.Builder remapperBuilder = TinyRemapper.newRemapper(TR_LOGGER)
 			.renameInvalidLocals(true)
 			.rebuildSourceFilenames(true)
 			.invalidLvNamePattern(MC_LV_PATTERN)
@@ -49,7 +59,7 @@ public class MappingUtils {
 	}
 
 	public static TinyRemapper createTinyRemapperSkipLocals(IMappingProvider mappingProvider) {
-		TinyRemapper.Builder remapperBuilder = TinyRemapper.newRemapper()
+		TinyRemapper.Builder remapperBuilder = TinyRemapper.newRemapper(TR_LOGGER)
 			.renameInvalidLocals(true)
 			.rebuildSourceFilenames(true)
 			.invalidLvNamePattern(MC_LV_PATTERN)

@@ -1,5 +1,6 @@
 package com.github.winplay02.gitcraft.pipeline;
 
+import com.github.winplay02.gitcraft.Library;
 import com.github.winplay02.gitcraft.graph.AbstractVersion;
 import com.github.winplay02.gitcraft.graph.AbstractVersionGraph;
 import com.github.winplay02.gitcraft.util.CachedHashKeyWrapper;
@@ -77,7 +78,9 @@ public record InFlightExecutionPlan<T extends AbstractVersion<T>, C extends ISte
 		if (repository != null) {
 			repository.changeGitLogCacheBehavior(false);
 		}
-		MiscHelper.println("Skipping %s steps!", skipped);
+		if (skipped > 0) {
+			MiscHelper.println("Skipping %s steps!", skipped);
+		}
 	}
 
 	private void runSingleTask(ExecutorService executor, CachedHashKeyWrapper<IPipeline.TupleVersionStep<T, C, D>> task, IPipeline<T, C, D> pipeline, RepoWrapper repository, AbstractVersionGraph<T> versionGraph) {
@@ -112,7 +115,7 @@ public record InFlightExecutionPlan<T extends AbstractVersion<T>, C extends ISte
 			try {
 				if (!pipeline.getDescription().skipVersion().apply(versionGraph, context)) {
 					pipeline.runSingleVersionSingleStep(task.inner(), context, config);
-				} else {
+				} else if (Library.CONF_GLOBAL.printNotRunSteps()) {
 					MiscHelper.println("Skipping step '%s' for %s (%s)...", task.inner().step().getName(), context, config);
 				}
 				executingSubset.remove(task);

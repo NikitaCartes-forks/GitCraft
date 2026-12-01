@@ -61,8 +61,6 @@ public final class IPipeline<T extends AbstractVersion<T>, C extends IStepContex
 	protected void runSingleVersionSingleStep(TupleVersionStep<T, C, D> versionStep, C context, D config) {
 		StepResults<T, C, D> results = this.versionedResults.computeIfAbsent(versionStep.version(), version -> StepResults.ofEmpty());
 
-		MiscHelper.println("Performing step '%s' for %s (%s)...", versionStep.step().getName(), context, config);
-
 		StepOutput<T, C, D> status = null;
 		Exception exception = null;
 
