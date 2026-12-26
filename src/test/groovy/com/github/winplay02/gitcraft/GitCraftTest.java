@@ -28,7 +28,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -36,6 +38,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -819,11 +822,12 @@ public class GitCraftTest {
 		assertEquals(UnpickFlavour.YARN, GitCraft.getApplicationConfiguration().usedUnpickFlavour());
 		assertEquals(MappingFlavour.MOJMAP, GitCraft.getApplicationConfiguration().usedMapping());
 		// unpicking changes constants only
-		assertEquals(readAccessFlags("1.21.7", "merged-remapped-"), readAccessFlags("1.21.7", "merged-unpicked-"));
+		assertEquals(readMembers("1.21.7", "merged-remapped-"), readMembers("1.21.7", "merged-unpicked-"));
 	}
 
-	private static Map<String, Integer> readAccessFlags(String version, String jarPrefix) throws IOException {
-		Map<String, Integer> accessFlags = new TreeMap<>();
+	/// Access flags of all members, and the methods that each method calls
+	private static Map<String, List<Object>> readMembers(String version, String jarPrefix) throws IOException {
+		Map<String, List<Object>> members = new TreeMap<>();
 		try (
 			DirectoryStream<Path> jars = Files.newDirectoryStream(LibraryPaths.MAIN_ARTIFACT_STORE.resolve("remapped-mc").resolve(version), jarPrefix + "*.jar");
 			ZipFile jar = new ZipFile(jars.iterator().next().toFile())
@@ -833,14 +837,22 @@ public class GitCraftTest {
 					continue;
 				}
 				ClassNode node = new ClassNode();
-				new ClassReader(jar.getInputStream(entry).readAllBytes()).accept(node, ClassReader.SKIP_CODE);
-				accessFlags.put(node.name, node.access);
-				node.fields.forEach(field -> accessFlags.put(node.name + "." + field.name + field.desc, field.access));
-				node.methods.forEach(method -> accessFlags.put(node.name + "." + method.name + method.desc, method.access));
+				new ClassReader(jar.getInputStream(entry).readAllBytes()).accept(node, ClassReader.SKIP_DEBUG);
+				members.put(node.name, List.of(node.access));
+				node.fields.forEach(field -> members.put(node.name + "." + field.name + field.desc, List.of(field.access)));
+				node.methods.forEach(method -> {
+					List<Object> member = new ArrayList<>(List.of(method.access));
+					for (AbstractInsnNode instruction : method.instructions) {
+						if (instruction instanceof MethodInsnNode call) {
+							member.add(call.owner + "." + call.name + call.desc);
+						}
+					}
+					members.put(node.name + "." + method.name + method.desc, member);
+				});
 			}
 		}
-		assertFalse(accessFlags.isEmpty());
-		return accessFlags;
+		assertFalse(members.isEmpty());
+		return members;
 	}
 
 	@Test

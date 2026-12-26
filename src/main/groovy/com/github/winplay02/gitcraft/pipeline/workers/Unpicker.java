@@ -9,10 +9,14 @@ import java.lang.reflect.InvocationTargetException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.stream.Stream;
@@ -51,6 +55,7 @@ import daomephsta.unpick.impl.constantmappers.datadriven.DataDrivenConstantGroup
 import net.fabricmc.loom.api.mappings.layered.MappingsNamespace;
 import net.fabricmc.loom.util.FileSystemUtil;
 import net.fabricmc.loom.util.JarPackageIndex;
+import net.fabricmc.mappingio.tree.MappingTree;
 import net.fabricmc.mappingio.tree.VisitableMappingTree;
 import net.fabricmc.tinyremapper.IMappingProvider;
 import net.fabricmc.tinyremapper.TinyRemapper;
@@ -179,6 +184,45 @@ public record Unpicker(GitCraftStepConfig config) implements GitCraftStepWorker<
 		};
 	}
 
+	/// The unpick mappings can give a method the name of a library method that its class inherits.
+	/// The way back to the configured mappings cannot tell these two methods apart, so such a method keeps its configured name.
+	private static void removeLibraryMethodNames(VisitableMappingTree unpickMappings, String unpickNS, VisitableMappingTree jarMappings, String jarNS, IInheritanceChecker inheritanceChecker, IMemberChecker memberChecker) {
+		int unpickNSId = unpickMappings.getNamespaceId(unpickNS);
+		int jarNSId = jarMappings.getNamespaceId(jarNS);
+		for (MappingTree.ClassMapping jarClass : jarMappings.getClasses()) {
+			if (jarClass.getName(jarNSId) == null) {
+				continue;
+			}
+			List<MappingTree.ClassMapping> gameClasses = new ArrayList<>();
+			Set<String> libraryMethods = new HashSet<>();
+			Deque<String> hierarchy = new ArrayDeque<>(List.of(jarClass.getName(jarNSId)));
+			while (!hierarchy.isEmpty()) {
+				String className = hierarchy.pop();
+				IInheritanceChecker.ClassInfo classInfo = inheritanceChecker.getClassInfo(className);
+				if (classInfo == null) {
+					continue;
+				}
+				hierarchy.addAll(List.of(classInfo.interfaces()));
+				if (classInfo.superClass() != null) {
+					hierarchy.add(classInfo.superClass());
+				}
+				MappingTree.ClassMapping gameClass = jarMappings.getClass(className, jarNSId);
+				if (gameClass == null) {
+					memberChecker.getMethods(className).forEach(method -> libraryMethods.add(method.name() + method.desc()));
+				} else if (unpickMappings.getClass(gameClass.getSrcName()) != null) {
+					gameClasses.add(unpickMappings.getClass(gameClass.getSrcName()));
+				}
+			}
+			for (MappingTree.ClassMapping gameClass : gameClasses) {
+				for (MappingTree.MethodMapping method : List.copyOf(gameClass.getMethods())) {
+					if (libraryMethods.contains(method.getName(unpickNSId) + method.getDesc(unpickNSId))) {
+						gameClass.removeMethod(method.getSrcName(), method.getSrcDesc());
+					}
+				}
+			}
+		}
+	}
+
 	private static void unpickSingleJar(IStepContext.SimpleStepContext<OrderedVersion> context, MappingFlavour mappingFlavour, UnpickFlavour unpickFlavour, MinecraftJar type, Path inputJar, Path outputJar, Path unpickDefinition, Path unpickConstants, Collection<Path> libraries, UnpickDescriptionFile unpickDescription) throws IOException, URISyntaxException, InterruptedException {
 		List<FileSystemUtil.Delegate> openedLibraries = libraries.stream().map(Unpicker::openReadNoExcept).toList();
 		List<Path> jarsClasspath = new ArrayList<>(libraries);
@@ -278,6 +322,7 @@ public record Unpicker(GitCraftStepConfig config) implements GitCraftStepWorker<
 					) {
 						VisitableMappingTree jarMappings = MappingUtils.prepareAndCreateTreeFromMappingFlavour(mappingFlavour, context, type);
 						VisitableMappingTree unpickMappings = MappingUtils.prepareAndCreateTreeFromMappingFlavour(applicableMappingFlavour, context, type);
+						removeLibraryMethodNames(unpickMappings, applicableMappingFlavour.getDestinationNS(), jarMappings, mappingFlavour.getDestinationNS(), unpickInheritanceChecker, unpickMemberChecker);
 						// Map to unpick
 						{
 							VisitableMappingTree fusedMappingsBackwards = MappingUtils.fuse(
