@@ -19,9 +19,13 @@ import net.fabricmc.mappingio.format.MappingFormat;
 import net.fabricmc.mappingio.format.tiny.Tiny1FileReader;
 import net.fabricmc.mappingio.format.tiny.Tiny2FileReader;
 import net.fabricmc.mappingio.tree.MemoryMappingTree;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
@@ -52,7 +56,11 @@ public class FabricIntermediaryMappings extends Mapping {
 			return false;
 		}
 		if (mcVersion.isNotObfuscated()) { // fabric does not map non-obfuscated versions, modern intermediary continues them
-			return getLocalMappingsFile(mcVersion) != null || ModernYarn.hasIntermediary(mcVersion);
+			try {
+				return copyLocalMappings(mcVersion, null) || ModernYarn.hasIntermediary(mcVersion);
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
 		}
 		return mcVersion.compareTo(GitCraft.getApplicationConfiguration().manifestSource().getMetadataProvider().getVersionByVersionID(GitCraftQuirks.FABRIC_INTERMEDIARY_MAPPINGS_START_VERSION_ID)) >= 0;
 	}
@@ -76,22 +84,39 @@ public class FabricIntermediaryMappings extends Mapping {
 	/**
 	 * The local repos may be checkouts of any intermediary repository, as they all use the same layout.
 	 *
-	 * @return the mapping file of the given version inside the first local intermediary repo containing it, or null
-	 * if no repo is configured or no repo contains the version
+	 * A repository without a working tree is read from its last commit.
+	 *
+	 * @param target the file that gets the mappings, or null to only look for them
+	 * @return whether a local intermediary repo is configured and contains the version
 	 */
-	private static Path getLocalMappingsFile(OrderedVersion mcVersion) {
+	private static boolean copyLocalMappings(OrderedVersion mcVersion, Path target) throws IOException {
 		Path[] repoPaths = GitCraftApplication.getTransientApplicationConfiguration().fabricIntermediaryRepoPaths();
 		if (repoPaths == null) {
-			return null;
+			return false;
 		}
 		String quirkVersion = mappingsIntermediaryPathQuirkVersion(mcVersion.launcherFriendlyVersionName());
 		for (Path repoPath : repoPaths) {
 			Path localMappingsFile = repoPath.resolve("mappings").resolve(quirkVersion + ".tiny");
 			if (Files.exists(localMappingsFile)) {
-				return localMappingsFile;
+				if (target != null) {
+					Files.copy(localMappingsFile, target, StandardCopyOption.REPLACE_EXISTING);
+				}
+				return true;
+			}
+			if (!Files.exists(repoPath.resolve("HEAD"))) {
+				continue;
+			}
+			try (Repository repo = new FileRepositoryBuilder().setGitDir(repoPath.toFile()).build()) {
+				ObjectId blob = repo.resolve("HEAD:mappings/" + quirkVersion + ".tiny");
+				if (blob != null) {
+					if (target != null) {
+						Files.write(target, repo.open(blob).getBytes());
+					}
+					return true;
+				}
 			}
 		}
-		return null;
+		return false;
 	}
 
 	@Override
@@ -106,7 +131,7 @@ public class FabricIntermediaryMappings extends Mapping {
 		}
 		Files.deleteIfExists(mappingsFile);
 		// a local repo of modern intermediary is used if it contains the version, otherwise maven provides it
-		if (versionContext.targetVersion().isNotObfuscated() && getLocalMappingsFile(versionContext.targetVersion()) == null) {
+		if (versionContext.targetVersion().isNotObfuscated() && !copyLocalMappings(versionContext.targetVersion(), null)) {
 			return StepStatus.merge(provideModernMappings(versionContext, mappingsFile), StepStatus.SUCCESS);
 		}
 		Path mappingsV1 = getMappingsPathInternalV1(versionContext.targetVersion());
@@ -114,11 +139,9 @@ public class FabricIntermediaryMappings extends Mapping {
 		Path[] fabricIntermediaryRepoPaths = GitCraftApplication.getTransientApplicationConfiguration().fabricIntermediaryRepoPaths();
 		StepStatus downloadStatus;
 		if (fabricIntermediaryRepoPaths != null) {
-			Path localMappingFile = getLocalMappingsFile(versionContext.targetVersion());
-			if (localMappingFile == null) {
+			if (!copyLocalMappings(versionContext.targetVersion(), mappingsV1)) {
 				throw new IOException(String.format("Fabric intermediary mapping file not found for version '%s' in any of: %s", quirkVersion, Arrays.toString(fabricIntermediaryRepoPaths)));
 			}
-			Files.copy(localMappingFile, mappingsV1, StandardCopyOption.REPLACE_EXISTING);
 			downloadStatus = StepStatus.SUCCESS;
 		} else {
 			downloadStatus = RemoteHelper.downloadToFileWithChecksumIfNotExistsNoRetryGitHub(versionContext.executorService(), "FabricMC/intermediary", "master", String.format("mappings/%s.tiny", quirkVersion), new FileSystemNetworkManager.LocalFileInfo(mappingsV1, null, null, "intermediary mapping", versionContext.targetVersion().launcherFriendlyVersionName()));
