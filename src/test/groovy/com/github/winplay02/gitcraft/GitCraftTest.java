@@ -847,6 +847,23 @@ public class GitCraftTest {
 	}
 
 	@Test
+	public void pipelineUnpickv3UnobfuscatedMojmapYarn() throws Exception {
+		MojangLauncherMetadataProvider metadataBootstrap = new MojangLauncherMetadataProvider();
+		Files.copy(LibraryPaths.lookupCurrentWorkingDirectory().resolve(String.format("semver-cache-%s.json", metadataBootstrap.getInternalName())), LibraryPaths.MAIN_ARTIFACT_STORE.resolve(String.format("semver-cache-%s.json", metadataBootstrap.getInternalName())), StandardCopyOption.REPLACE_EXISTING);
+		Configuration.editConfiguration(ApplicationConfiguration.class, original -> appConfigWithManifestSource(original, ManifestSource.MOJANG));
+		MinecraftVersionGraph _versionGraph;
+		try (ExecutorService executor = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("Testing-Executor").factory())) {
+			_versionGraph = MinecraftVersionGraph.createFromMetadata(executor, GitCraftApplication.getApplicationConfiguration().manifestSource().getMetadataProvider());
+		}
+		Configuration.reset();
+		//
+		GitCraft.main(new String[]{"--only-version=26.1", "--no-repo", "--no-assets", "--no-datagen-report", "--no-datagen-snbt", "--no-datapack", "--no-external-assets", "--mappings=mojmap", "--unpick=yarn"});
+		//
+		assertEquals(UnpickFlavour.YARN, GitCraft.getApplicationConfiguration().usedUnpickFlavour());
+		assertEquals(MappingFlavour.MOJMAP, GitCraft.getApplicationConfiguration().usedMapping());
+	}
+
+	@Test
 	public void pipelineUnpickv3RemapYarnYarn() throws Exception {
 		MojangLauncherMetadataProvider metadataBootstrap = new MojangLauncherMetadataProvider();
 		Files.copy(LibraryPaths.lookupCurrentWorkingDirectory().resolve(String.format("semver-cache-%s.json", metadataBootstrap.getInternalName())), LibraryPaths.MAIN_ARTIFACT_STORE.resolve(String.format("semver-cache-%s.json", metadataBootstrap.getInternalName())), StandardCopyOption.REPLACE_EXISTING);

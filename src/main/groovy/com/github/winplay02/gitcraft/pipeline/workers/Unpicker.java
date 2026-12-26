@@ -223,25 +223,31 @@ public record Unpicker(GitCraftStepConfig config) implements GitCraftStepWorker<
 			if (applicableMappingFlavour != mappingFlavour) {
 				if (unpickFlavour.supportsRemapping(unpickDescription)) {
 					UnpickV3Reader unpickReader = new UnpickV3Reader(unpickDefinitionReader);
-					VisitableMappingTree applicableUnpickMappingToConfiguredMapping = MappingUtils.fuse(
-						MappingUtils.renameNamespace(
-							MappingUtils.invert(
-								MappingUtils.prepareAndCreateTreeFromMappingFlavour(applicableMappingFlavour, context, type),
-								applicableMappingFlavour.getDestinationNS()
-							),
-							Map.of(
-								applicableMappingFlavour.getDestinationNS(), "remap_unpick_domain",
-								applicableMappingFlavour.getSourceNS(), "remap_unpick_common"
-							)
+					VisitableMappingTree configuredMapping = MappingUtils.prepareAndCreateTreeFromMappingFlavour(mappingFlavour, context, type);
+					// an identity mapping (unobfuscated versions) has no destination namespace, its target names are the source names
+					boolean isIdentity = configuredMapping.getDstNamespaces().isEmpty();
+					VisitableMappingTree applicableUnpickMappingToConfiguredMapping = MappingUtils.renameNamespace(
+						MappingUtils.invert(
+							MappingUtils.prepareAndCreateTreeFromMappingFlavour(applicableMappingFlavour, context, type),
+							applicableMappingFlavour.getDestinationNS()
 						),
-						MappingUtils.renameNamespace(
-							MappingUtils.prepareAndCreateTreeFromMappingFlavour(mappingFlavour, context, type),
-							Map.of(
-								mappingFlavour.getSourceNS(), "remap_unpick_common",
-								mappingFlavour.getDestinationNS(), "remap_unpick_target"
-							)
+						Map.of(
+							applicableMappingFlavour.getDestinationNS(), "remap_unpick_domain",
+							applicableMappingFlavour.getSourceNS(), isIdentity ? "remap_unpick_target" : "remap_unpick_common"
 						)
 					);
+					if (!isIdentity) {
+						applicableUnpickMappingToConfiguredMapping = MappingUtils.fuse(
+							applicableUnpickMappingToConfiguredMapping,
+							MappingUtils.renameNamespace(
+								configuredMapping,
+								Map.of(
+									mappingFlavour.getSourceNS(), "remap_unpick_common",
+									mappingFlavour.getDestinationNS(), "remap_unpick_target"
+								)
+							)
+						);
+					}
 					try (
 						LibraryPaths.TmpFileGuard tmpFileRemapped = LibraryPaths.getTmpFile("unpick-remapped", String.join("-", mappingFlavour.toString(), unpickFlavour.toString(), applicableMappingFlavour.toString()) + ".jar");
 					) {
