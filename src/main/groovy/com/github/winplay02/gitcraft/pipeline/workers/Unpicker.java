@@ -297,7 +297,8 @@ public record Unpicker(GitCraftStepConfig config) implements GitCraftStepWorker<
 								)
 							);
 							IMappingProvider mapJarToUnpick = MappingUtils.createProvider(fusedMappingsBackwards, "remap_unpick_src", "remap_unpick_dst");
-							MappingUtils.remapJar(MappingUtils.createTinyRemapperSkipLocals(mapJarToUnpick), inputJar, tmpFileRemapped.filePath());
+							// the jar returns to its own packages below, a fixed access would stay in it
+							MappingUtils.remapJar(MappingUtils.createTinyRemapper(mapJarToUnpick, true, false), inputJar, tmpFileRemapped.filePath());
 						}
 						// Do unpick in correct mapping space
 						if (applicableMappingFlavour != unpickFlavour.applicableMappingFlavour(unpickDescription)) {
@@ -323,7 +324,7 @@ public record Unpicker(GitCraftStepConfig config) implements GitCraftStepWorker<
 								)
 							);
 							IMappingProvider mapJarToUnpick = MappingUtils.createProvider(fusedMappingsForwards, "remap_unpick_dst", "remap_unpick_src");
-							MappingUtils.remapJar(MappingUtils.createTinyRemapper(mapJarToUnpick), tmpFileRemappedAndUnpicked.filePath(), outputJar);
+							MappingUtils.remapJar(MappingUtils.createTinyRemapper(mapJarToUnpick, false, false), tmpFileRemappedAndUnpicked.filePath(), outputJar);
 						}
 						return;
 					}

@@ -46,27 +46,22 @@ public class MappingUtils {
 	};
 
 	public static TinyRemapper createTinyRemapper(IMappingProvider mappingProvider) {
-		TinyRemapper.Builder remapperBuilder = TinyRemapper.newRemapper(TR_LOGGER)
-			.renameInvalidLocals(true)
-			.rebuildSourceFilenames(true)
-			.invalidLvNamePattern(MC_LV_PATTERN)
-			.inferNameFromSameLvIndex(true)
-			.withMappings(mappingProvider)
-			.fixPackageAccess(true)
-			.threads(Library.CONF_GLOBAL.remappingThreads());
-		TinyRemapper remapper = remapperBuilder.build();
-		return remapper;
+		return createTinyRemapper(mappingProvider, false, true);
 	}
 
 	public static TinyRemapper createTinyRemapperSkipLocals(IMappingProvider mappingProvider) {
+		return createTinyRemapper(mappingProvider, true, true);
+	}
+
+	public static TinyRemapper createTinyRemapper(IMappingProvider mappingProvider, boolean skipLocals, boolean fixPackageAccess) {
 		TinyRemapper.Builder remapperBuilder = TinyRemapper.newRemapper(TR_LOGGER)
 			.renameInvalidLocals(true)
 			.rebuildSourceFilenames(true)
 			.invalidLvNamePattern(MC_LV_PATTERN)
 			.inferNameFromSameLvIndex(true)
 			.withMappings(mappingProvider)
-			.fixPackageAccess(true)
-			.skipLocalVariableMapping(true)
+			.fixPackageAccess(fixPackageAccess)
+			.skipLocalVariableMapping(skipLocals)
 			.threads(Library.CONF_GLOBAL.remappingThreads());
 		TinyRemapper remapper = remapperBuilder.build();
 		return remapper;

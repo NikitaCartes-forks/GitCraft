@@ -27,19 +27,27 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.ClassNode;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -810,6 +818,29 @@ public class GitCraftTest {
 		//
 		assertEquals(UnpickFlavour.YARN, GitCraft.getApplicationConfiguration().usedUnpickFlavour());
 		assertEquals(MappingFlavour.MOJMAP, GitCraft.getApplicationConfiguration().usedMapping());
+		// unpicking changes constants only
+		assertEquals(readAccessFlags("1.21.7", "merged-remapped-"), readAccessFlags("1.21.7", "merged-unpicked-"));
+	}
+
+	private static Map<String, Integer> readAccessFlags(String version, String jarPrefix) throws IOException {
+		Map<String, Integer> accessFlags = new TreeMap<>();
+		try (
+			DirectoryStream<Path> jars = Files.newDirectoryStream(LibraryPaths.MAIN_ARTIFACT_STORE.resolve("remapped-mc").resolve(version), jarPrefix + "*.jar");
+			ZipFile jar = new ZipFile(jars.iterator().next().toFile())
+		) {
+			for (ZipEntry entry : Collections.list(jar.entries())) {
+				if (!entry.getName().endsWith(".class")) {
+					continue;
+				}
+				ClassNode node = new ClassNode();
+				new ClassReader(jar.getInputStream(entry).readAllBytes()).accept(node, ClassReader.SKIP_CODE);
+				accessFlags.put(node.name, node.access);
+				node.fields.forEach(field -> accessFlags.put(node.name + "." + field.name + field.desc, field.access));
+				node.methods.forEach(method -> accessFlags.put(node.name + "." + method.name + method.desc, method.access));
+			}
+		}
+		assertFalse(accessFlags.isEmpty());
+		return accessFlags;
 	}
 
 	@Test
