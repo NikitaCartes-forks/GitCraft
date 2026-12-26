@@ -28,8 +28,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 
 import java.io.IOException;
@@ -817,15 +819,17 @@ public class GitCraftTest {
 		}
 		Configuration.reset();
 		//
-		GitCraft.main(new String[]{"--only-version=1.21.7", "--no-repo", "--no-assets", "--no-datagen-report", "--no-datagen-snbt", "--no-datapack", "--no-external-assets", "--mappings=mojmap", "--unpick=yarn"});
+		GitCraft.main(new String[]{"--only-version=1.21.7,25w02a", "--no-repo", "--no-assets", "--no-datagen-report", "--no-datagen-snbt", "--no-datapack", "--no-external-assets", "--mappings=mojmap", "--unpick=yarn"});
 		//
 		assertEquals(UnpickFlavour.YARN, GitCraft.getApplicationConfiguration().usedUnpickFlavour());
 		assertEquals(MappingFlavour.MOJMAP, GitCraft.getApplicationConfiguration().usedMapping());
 		// unpicking changes constants only
 		assertEquals(readMembers("1.21.7", "merged-remapped-"), readMembers("1.21.7", "merged-unpicked-"));
+		// yarn has the name lastYaw for a field of Entity and for a field of its subclass ClientPlayerEntity
+		assertEquals(readMembers("25w02a", "merged-remapped-"), readMembers("25w02a", "merged-unpicked-"));
 	}
 
-	/// Access flags of all members, and the methods that each method calls
+	/// Access flags of all members, and the methods and the instance fields that each method uses
 	private static Map<String, List<Object>> readMembers(String version, String jarPrefix) throws IOException {
 		Map<String, List<Object>> members = new TreeMap<>();
 		try (
@@ -845,6 +849,8 @@ public class GitCraftTest {
 					for (AbstractInsnNode instruction : method.instructions) {
 						if (instruction instanceof MethodInsnNode call) {
 							member.add(call.owner + "." + call.name + call.desc);
+						} else if (instruction instanceof FieldInsnNode use && (use.getOpcode() == Opcodes.GETFIELD || use.getOpcode() == Opcodes.PUTFIELD)) {
+							member.add(use.owner + "." + use.name + use.desc);
 						}
 					}
 					members.put(node.name + "." + method.name + method.desc, member);

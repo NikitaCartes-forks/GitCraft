@@ -13,6 +13,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -184,9 +185,9 @@ public record Unpicker(GitCraftStepConfig config) implements GitCraftStepWorker<
 		};
 	}
 
-	/// The unpick mappings can give a method the name of a library method that its class inherits.
-	/// The way back to the configured mappings cannot tell these two methods apart, so such a method keeps its configured name.
-	private static void removeLibraryMethodNames(VisitableMappingTree unpickMappings, String unpickNS, VisitableMappingTree jarMappings, String jarNS, IInheritanceChecker inheritanceChecker, IMemberChecker memberChecker) {
+	/// The unpick mappings can give a member the name of another member that its class inherits, from a library or from the game.
+	/// The way back to the configured mappings cannot tell these two members apart, so such a member keeps its configured name.
+	private static void removeInheritedNames(VisitableMappingTree unpickMappings, String unpickNS, VisitableMappingTree jarMappings, String jarNS, IInheritanceChecker inheritanceChecker, IMemberChecker memberChecker) {
 		int unpickNSId = unpickMappings.getNamespaceId(unpickNS);
 		int jarNSId = jarMappings.getNamespaceId(jarNS);
 		for (MappingTree.ClassMapping jarClass : jarMappings.getClasses()) {
@@ -213,10 +214,19 @@ public record Unpicker(GitCraftStepConfig config) implements GitCraftStepWorker<
 					gameClasses.add(unpickMappings.getClass(gameClass.getSrcName()));
 				}
 			}
-			for (MappingTree.ClassMapping gameClass : gameClasses) {
+			Map<String, String> inheritedMembers = new HashMap<>();
+			// the parents come first
+			for (MappingTree.ClassMapping gameClass : gameClasses.reversed()) {
 				for (MappingTree.MethodMapping method : List.copyOf(gameClass.getMethods())) {
-					if (libraryMethods.contains(method.getName(unpickNSId) + method.getDesc(unpickNSId))) {
+					String member = method.getName(unpickNSId) + method.getDesc(unpickNSId);
+					if (libraryMethods.contains(member) || !method.getSrcName().equals(inheritedMembers.computeIfAbsent(member, key -> method.getSrcName()))) {
 						gameClass.removeMethod(method.getSrcName(), method.getSrcDesc());
+					}
+				}
+				for (MappingTree.FieldMapping field : List.copyOf(gameClass.getFields())) {
+					String member = field.getName(unpickNSId) + field.getDesc(unpickNSId);
+					if (!field.getSrcName().equals(inheritedMembers.computeIfAbsent(member, key -> field.getSrcName()))) {
+						gameClass.removeField(field.getSrcName(), field.getSrcDesc());
 					}
 				}
 			}
@@ -322,7 +332,7 @@ public record Unpicker(GitCraftStepConfig config) implements GitCraftStepWorker<
 					) {
 						VisitableMappingTree jarMappings = MappingUtils.prepareAndCreateTreeFromMappingFlavour(mappingFlavour, context, type);
 						VisitableMappingTree unpickMappings = MappingUtils.prepareAndCreateTreeFromMappingFlavour(applicableMappingFlavour, context, type);
-						removeLibraryMethodNames(unpickMappings, applicableMappingFlavour.getDestinationNS(), jarMappings, mappingFlavour.getDestinationNS(), unpickInheritanceChecker, unpickMemberChecker);
+						removeInheritedNames(unpickMappings, applicableMappingFlavour.getDestinationNS(), jarMappings, mappingFlavour.getDestinationNS(), unpickInheritanceChecker, unpickMemberChecker);
 						// Map to unpick
 						{
 							VisitableMappingTree fusedMappingsBackwards = MappingUtils.fuse(
